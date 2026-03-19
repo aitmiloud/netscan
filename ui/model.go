@@ -1,6 +1,6 @@
 // Bubble Tea model, update loop, and state management for the NetScan
-// TUI. Handles keyboard input, scan lifecycle, bandwidth monitoring,
-// sorting, filtering, and auto-refresh on a 30-second interval.
+// TUI. Handles keyboard input, scan lifecycle, sorting, filtering, and
+// auto-refresh on a 30-second interval.
 package ui
 
 import (
@@ -15,7 +15,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/charmbracelet/bubbletea-app-template/monitor"
 	"github.com/charmbracelet/bubbletea-app-template/scanner"
 )
 
@@ -23,13 +22,10 @@ const (
 	SortByIP        = "IP"
 	SortByHostname  = "Hostname"
 	SortByMAC       = "MAC"
-	SortByBandwidth = "Bandwidth"
+	SortByLatency   = "Latency"
 )
 
 const refreshInterval = 30 * time.Second
-const bandwidthTickInterval = 2 * time.Second
-
-type bandwidthTickMsg time.Time
 
 type Model struct {
 	devices      []scanner.Device
@@ -41,12 +37,8 @@ type Model struct {
 	lastScanTime time.Time
 	networkCIDR  string
 	localIP      string
-	ifaceName    string
 	scanCancel   context.CancelFunc
 	scannerInst  *scanner.Scanner
-
-	bwMonitor    *monitor.BandwidthMonitor
-	bwCtxCancel  context.CancelFunc
 
 	cursor       int
 	sortMode     string
@@ -85,7 +77,7 @@ func New() Model {
 	s.Spinner = spinner.Dot
 	s.Style = lipgloss.NewStyle().Foreground(colorMauve)
 
-	localIP, cidr, ifaceName, err := scanner.DetectNetwork()
+	localIP, cidr, _, err := scanner.DetectNetwork()
 	errStr := ""
 	if err != nil {
 		errStr = err.Error()
@@ -101,7 +93,6 @@ func New() Model {
 		sortMode:     SortByIP,
 		networkCIDR:  cidr,
 		localIP:      localIP,
-		ifaceName:    ifaceName,
 		spinner:      s,
 		errMsg:       errStr,
 		progRef:      &programRef{},
@@ -122,12 +113,6 @@ func (m Model) Init() tea.Cmd {
 func tickCmd() tea.Cmd {
 	return tea.Tick(refreshInterval, func(t time.Time) tea.Msg {
 		return scanner.TickMsg(t)
-	})
-}
-
-func bandwidthTickCmd() tea.Cmd {
-	return tea.Tick(bandwidthTickInterval, func(t time.Time) tea.Msg {
-		return bandwidthTickMsg(t)
 	})
 }
 
@@ -183,20 +168,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return scanner.TickMsg(t)
 		})
 
-	case bandwidthTickMsg:
-		if m.bwMonitor != nil {
-			rates := m.bwMonitor.Snapshot()
-			for ip, info := range rates {
-				if d, ok := m.deviceMap[ip]; ok {
-					d.BytesPerSec = info.BytesPerSec
-					d.TotalBytes = info.TotalBytes
-					m.deviceMap[ip] = d
-				}
-			}
-			m.rebuildList()
-		}
-		return m, bandwidthTickCmd()
-
 	default:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
@@ -238,12 +209,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.scanCancel != nil {
 			m.scanCancel()
 		}
-		if m.bwCtxCancel != nil {
-			m.bwCtxCancel()
-		}
-		if m.bwMonitor != nil {
-			m.bwMonitor.Stop()
-		}
 		return m, tea.Quit
 
 	case "r":
@@ -259,7 +224,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case SortByHostname:
 			m.sortMode = SortByMAC
 		case SortByMAC:
-			m.sortMode = SortByBandwidth
+			m.sortMode = SortByLatency
 		default:
 			m.sortMode = SortByIP
 		}
@@ -313,20 +278,7 @@ func (m Model) startScan() (tea.Model, tea.Cmd) {
 
 	go sc.Scan(ctx, cidr, prog)
 
-	var cmds []tea.Cmd
-
-	if m.bwMonitor == nil && m.ifaceName != "" {
-		bm, err := monitor.New(m.ifaceName)
-		if err == nil {
-			m.bwMonitor = bm
-			bwCtx, bwCancel := context.WithCancel(context.Background())
-			m.bwCtxCancel = bwCancel
-			m.bwMonitor.Start(bwCtx)
-			cmds = append(cmds, bandwidthTickCmd())
-		}
-	}
-
-	return m, tea.Batch(cmds...)
+	return m, nil
 }
 
 func (m *Model) rebuildList() {
@@ -356,9 +308,9 @@ func (m *Model) rebuildList() {
 		sort.Slice(list, func(i, j int) bool {
 			return list[i].MAC < list[j].MAC
 		})
-	case SortByBandwidth:
+	case SortByLatency:
 		sort.Slice(list, func(i, j int) bool {
-			return list[i].BytesPerSec > list[j].BytesPerSec
+			return list[i].Latency < list[j].Latency
 		})
 	}
 

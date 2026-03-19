@@ -1,7 +1,6 @@
 // Network scanner. Probes every host in a CIDR range concurrently using
-// TCP connect and ICMP ping, then resolves hostname, MAC, and vendor for
-// each live device. Results are sent back to the Bubble Tea program as
-// messages so the UI can update in real time.
+// TCP connect and ICMP ping, then resolves hostname, MAC, vendor,
+// latency, and open ports for each live device.
 package scanner
 
 import (
@@ -14,19 +13,17 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/charmbracelet/bubbletea-app-template/monitor"
 )
 
 type Device struct {
-	IP          string
-	Hostname    string
-	MAC         string
-	Vendor      string
-	Online      bool
-	LastSeen    time.Time
-	BytesPerSec float64
-	TotalBytes  uint64
+	IP        string
+	Hostname  string
+	MAC       string
+	Vendor    string
+	Online    bool
+	LastSeen  time.Time
+	Latency   time.Duration
+	OpenPorts []string
 }
 
 type ScanStartMsg struct{}
@@ -34,10 +31,6 @@ type DeviceFoundMsg struct{ Device Device }
 type ScanCompleteMsg struct{}
 type ErrMsg struct{ Err error }
 type TickMsg time.Time
-
-type BandwidthUpdateMsg struct {
-	Rates map[string]monitor.BandwidthInfo
-}
 
 type Scanner struct {
 	Timeout      time.Duration
@@ -120,14 +113,17 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			if !s.isAlive(ctx, ip) {
+			latency, openPorts := s.probe(ctx, ip)
+			if latency == 0 && len(openPorts) == 0 {
 				return
 			}
 
 			dev := Device{
-				IP:       ip,
-				Online:   true,
-				LastSeen: time.Now(),
+				IP:        ip,
+				Online:    true,
+				LastSeen:  time.Now(),
+				Latency:   latency,
+				OpenPorts: openPorts,
 			}
 
 			names, err := net.LookupAddr(ip)
@@ -149,17 +145,41 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 	p.Send(ScanCompleteMsg{})
 }
 
-func (s *Scanner) isAlive(ctx context.Context, ip string) bool {
-	ports := []string{"80", "443", "22", "445", "139", "8080"}
-	for _, port := range ports {
+var commonPorts = map[string]string{
+	"22": "SSH", "53": "DNS", "80": "HTTP", "443": "HTTPS",
+	"445": "SMB", "139": "NetBIOS", "8080": "HTTP-Alt",
+	"3389": "RDP", "5353": "mDNS", "62078": "iPhone",
+}
+
+func (s *Scanner) probe(ctx context.Context, ip string) (time.Duration, []string) {
+	var bestLatency time.Duration
+	var openPorts []string
+
+	for port, name := range commonPorts {
 		addr := net.JoinHostPort(ip, port)
+		start := time.Now()
 		conn, err := net.DialTimeout("tcp", addr, s.Timeout)
+		elapsed := time.Since(start)
+
 		if err == nil {
 			conn.Close()
-			return true
+			openPorts = append(openPorts, name)
+			if bestLatency == 0 || elapsed < bestLatency {
+				bestLatency = elapsed
+			}
 		}
 	}
-	return pingHost(ctx, ip)
+
+	if len(openPorts) > 0 {
+		return bestLatency, openPorts
+	}
+
+	start := time.Now()
+	if pingHost(ctx, ip) {
+		return time.Since(start), nil
+	}
+
+	return 0, nil
 }
 
 func pingHost(ctx context.Context, ip string) bool {
