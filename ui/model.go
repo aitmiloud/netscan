@@ -15,7 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/charmbracelet/bubbletea-app-template/scanner"
+	"github.com/aitmiloud/netscan/scanner"
 )
 
 const (

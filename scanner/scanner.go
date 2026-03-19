@@ -1,6 +1,6 @@
 // Network scanner. Probes every host in a CIDR range concurrently using
 // TCP connect and ICMP ping, then resolves hostname, MAC, vendor,
-// latency, and open ports for each live device.
+// latency, open ports, and OS for each live device.
 package scanner
 
 import (
@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +83,14 @@ func DetectNetwork() (localIP string, cidr string, ifaceName string, err error) 
 	return "", "", "", fmt.Errorf("no suitable network interface found")
 }
 
+var commonPorts = map[string]string{
+	"22": "SSH", "53": "DNS", "80": "HTTP", "443": "HTTPS",
+	"445": "SMB", "139": "NetBIOS", "8080": "HTTP-Alt",
+	"3389": "RDP", "5353": "mDNS", "62078": "iPhone",
+}
+
+var ttlRegex = regexp.MustCompile(`ttl=(\d+)`)
+
 func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 	ip, ipNet, err := net.ParseCIDR(cidr)
 	if err != nil {
@@ -100,10 +110,11 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, s.Concurrency)
 
+outer:
 	for _, target := range ips {
 		select {
 		case <-ctx.Done():
-			break
+			break outer
 		default:
 		}
 
@@ -114,37 +125,12 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			latency, openPorts := s.probe(ctx, ip)
-			if latency == 0 && len(openPorts) == 0 {
+			result := s.probeHost(ctx, ip)
+			if result == nil {
 				return
 			}
 
-			dev := Device{
-				IP:        ip,
-				Online:    true,
-				LastSeen:  time.Now(),
-				Latency:   latency,
-				OpenPorts: openPorts,
-			}
-
-			names, err := net.LookupAddr(ip)
-			if err == nil && len(names) > 0 {
-				dev.Hostname = strings.TrimRight(names[0], ".")
-			}
-
-			if dev.Hostname == "" {
-				dev.Hostname = lookupMDNS(ip)
-			}
-
-			dev.MAC = LookupMAC(ip)
-
-			if dev.MAC != "" {
-				dev.Vendor = s.VendorLookup.Lookup(dev.MAC)
-			}
-
-			dev.OS = FingerprintOS(ip, openPorts)
-
-			p.Send(DeviceFoundMsg{Device: dev})
+			p.Send(DeviceFoundMsg{Device: *result})
 		}(target)
 	}
 
@@ -152,13 +138,42 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 	p.Send(ScanCompleteMsg{})
 }
 
-var commonPorts = map[string]string{
-	"22": "SSH", "53": "DNS", "80": "HTTP", "443": "HTTPS",
-	"445": "SMB", "139": "NetBIOS", "8080": "HTTP-Alt",
-	"3389": "RDP", "5353": "mDNS", "62078": "iPhone",
+type probeResult struct {
+	latency   time.Duration
+	openPorts []string
+	ttl       int
 }
 
-func (s *Scanner) probe(ctx context.Context, ip string) (time.Duration, []string) {
+func (s *Scanner) probeHost(ctx context.Context, ip string) *Device {
+	pr := s.probe(ip)
+	if pr == nil {
+		return nil
+	}
+
+	dev := Device{
+		IP:        ip,
+		Online:    true,
+		LastSeen:  time.Now(),
+		Latency:   pr.latency,
+		OpenPorts: pr.openPorts,
+		OS:        FingerprintOS(pr.openPorts, pr.ttl),
+	}
+
+	names, _ := net.LookupAddr(ip)
+	if len(names) > 0 {
+		dev.Hostname = strings.TrimRight(names[0], ".")
+	}
+
+	dev.MAC = LookupMAC(ip)
+
+	if dev.MAC != "" {
+		dev.Vendor = s.VendorLookup.Lookup(dev.MAC)
+	}
+
+	return &dev
+}
+
+func (s *Scanner) probe(ip string) *probeResult {
 	var bestLatency time.Duration
 	var openPorts []string
 
@@ -178,22 +193,45 @@ func (s *Scanner) probe(ctx context.Context, ip string) (time.Duration, []string
 	}
 
 	if len(openPorts) > 0 {
-		return bestLatency, openPorts
+		ttl := pingForTTL(ip)
+		return &probeResult{latency: bestLatency, openPorts: openPorts, ttl: ttl}
 	}
 
-	start := time.Now()
-	if pingHost(ctx, ip) {
-		return time.Since(start), nil
+	latency, ttl := pingWithTTL(ip)
+	if latency > 0 {
+		return &probeResult{latency: latency, ttl: ttl}
 	}
 
-	return 0, nil
+	return nil
 }
 
-func pingHost(ctx context.Context, ip string) bool {
-	ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "ping", "-c", "1", "-W", "1", ip)
-	return cmd.Run() == nil
+func pingForTTL(ip string) int {
+	out, err := exec.Command("ping", "-c", "1", "-W", "1", ip).CombinedOutput()
+	if err != nil {
+		return 0
+	}
+	return parseTTL(string(out))
+}
+
+func pingWithTTL(ip string) (time.Duration, int) {
+	start := time.Now()
+	out, err := exec.Command("ping", "-c", "1", "-W", "1", ip).CombinedOutput()
+	if err != nil {
+		return 0, 0
+	}
+	return time.Since(start), parseTTL(string(out))
+}
+
+func parseTTL(output string) int {
+	match := ttlRegex.FindStringSubmatch(strings.ToLower(output))
+	if len(match) < 2 {
+		return 0
+	}
+	ttl, err := strconv.Atoi(match[1])
+	if err != nil {
+		return 0
+	}
+	return ttl
 }
 
 func incrementIP(ip net.IP) {
@@ -203,26 +241,4 @@ func incrementIP(ip net.IP) {
 			break
 		}
 	}
-}
-
-func lookupMDNS(ip string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	out, err := exec.CommandContext(ctx, "dns-sd", "-Q", ip, "PTR").CombinedOutput()
-	if err != nil {
-		return ""
-	}
-
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(line, ".local") {
-			parts := strings.Fields(line)
-			for _, p := range parts {
-				if strings.HasSuffix(p, ".local.") || strings.HasSuffix(p, ".local") {
-					return strings.TrimRight(p, ".")
-				}
-			}
-		}
-	}
-	return ""
 }

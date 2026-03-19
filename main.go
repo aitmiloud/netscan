@@ -8,7 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/charmbracelet/bubbletea-app-template/ui"
+	"github.com/aitmiloud/netscan/ui"
 )
 
 func main() {

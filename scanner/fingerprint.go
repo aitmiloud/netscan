@@ -1,19 +1,9 @@
 // OS fingerprinting based on ICMP TTL values and open port patterns.
-// Uses ping TTL to determine the OS family, then refines the guess
-// with known port signatures (e.g. port 62078 = iOS, port 3389 = Windows).
+// Accepts a pre-captured TTL so the device only gets pinged once.
 package scanner
 
-import (
-	"os/exec"
-	"regexp"
-	"strconv"
-	"strings"
-)
-
-var ttlRe = regexp.MustCompile(`ttl=(\d+)`)
-
-func FingerprintOS(ip string, openPorts []string) string {
-	portSet := make(map[string]bool)
+func FingerprintOS(openPorts []string, ttl int) string {
+	portSet := make(map[string]bool, len(openPorts))
 	for _, p := range openPorts {
 		portSet[p] = true
 	}
@@ -22,7 +12,6 @@ func FingerprintOS(ip string, openPorts []string) string {
 		return "iOS"
 	}
 
-	ttl := getTTL(ip)
 	osFamily := guessFromTTL(ttl)
 
 	refined := refineWithPorts(osFamily, portSet)
@@ -35,24 +24,6 @@ func FingerprintOS(ip string, openPorts []string) string {
 	}
 
 	return guessFromPortsOnly(portSet)
-}
-
-func getTTL(ip string) int {
-	out, err := exec.Command("ping", "-c", "1", "-W", "1", ip).CombinedOutput()
-	if err != nil {
-		return 0
-	}
-
-	match := ttlRe.FindStringSubmatch(strings.ToLower(string(out)))
-	if len(match) < 2 {
-		return 0
-	}
-
-	ttl, err := strconv.Atoi(match[1])
-	if err != nil {
-		return 0
-	}
-	return ttl
 }
 
 func guessFromTTL(ttl int) string {
@@ -105,7 +76,7 @@ func refineWithPorts(osFamily string, ports map[string]bool) string {
 }
 
 func guessFromPortsOnly(ports map[string]bool) string {
-	if ports["RDP"] || ports["SMB"] && !ports["SSH"] {
+	if ports["RDP"] || (ports["SMB"] && !ports["SSH"]) {
 		return "Windows"
 	}
 	if ports["SSH"] && ports["mDNS"] {
