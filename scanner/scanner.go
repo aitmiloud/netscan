@@ -20,6 +20,7 @@ type Device struct {
 	Hostname  string
 	MAC       string
 	Vendor    string
+	OS        string
 	Online    bool
 	LastSeen  time.Time
 	Latency   time.Duration
@@ -140,6 +141,8 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 			if dev.MAC != "" {
 				dev.Vendor = s.VendorLookup.Lookup(dev.MAC)
 			}
+
+			dev.OS = FingerprintOS(ip, openPorts)
 
 			p.Send(DeviceFoundMsg{Device: dev})
 		}(target)

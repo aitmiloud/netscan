@@ -42,6 +42,7 @@ type colLayout struct {
 	hostname int
 	mac      int
 	vendor   int
+	os       int
 }
 
 func (m Model) columns() colLayout {
@@ -51,20 +52,21 @@ func (m Model) columns() colLayout {
 	}
 
 	c := colLayout{status: 3}
-	c.ip = 16
+	c.ip = 14
+	c.latency = 8
 	c.mac = 18
-	c.latency = 10
+	c.os = 14
 
-	remaining := w - c.status - c.ip - c.mac - c.latency
-	if remaining < 12 {
-		remaining = 12
+	remaining := w - c.status - c.ip - c.latency - c.mac - c.os
+	if remaining < 16 {
+		remaining = 16
 	}
 
 	c.hostname = remaining * 50 / 100
 	c.vendor = remaining - c.hostname
 
-	if c.hostname < 8 {
-		c.hostname = 8
+	if c.hostname < 6 {
+		c.hostname = 6
 	}
 	if c.vendor < 6 {
 		c.vendor = 6
@@ -161,11 +163,12 @@ func (m Model) viewTable() string {
 	var b strings.Builder
 
 	hdr := tableHeaderStyle.Render(pad("", c.status)) +
-		tableHeaderStyle.Render(pad("IP Address", c.ip)) +
-		tableHeaderStyle.Render(pad("Latency", c.latency)) +
+		tableHeaderStyle.Render(pad("IP", c.ip)) +
+		tableHeaderStyle.Render(pad("Ping", c.latency)) +
 		tableHeaderStyle.Render(pad("Hostname", c.hostname)) +
-		tableHeaderStyle.Render(pad("MAC Address", c.mac)) +
-		tableHeaderStyle.Render(pad("Vendor", c.vendor))
+		tableHeaderStyle.Render(pad("MAC", c.mac)) +
+		tableHeaderStyle.Render(pad("Vendor", c.vendor)) +
+		tableHeaderStyle.Render(pad("OS", c.os))
 	hdrWidth := lipgloss.Width(hdr)
 	if hdrWidth < m.width {
 		hdr += tableHeaderStyle.Render(strings.Repeat(" ", m.width-hdrWidth))
@@ -198,6 +201,7 @@ func (m Model) viewTable() string {
 		hostname := orDash(d.Hostname)
 		mac := orDash(d.MAC)
 		vendor := orDash(d.Vendor)
+		osName := orDash(d.OS)
 		lat := formatLatency(d.Latency)
 
 		var style lipgloss.Style
@@ -212,9 +216,10 @@ func (m Model) viewTable() string {
 		row := style.Render(pad(dot, c.status)) +
 			style.Render(pad(d.IP, c.ip)) +
 			style.Render(pad(lat, c.latency)) +
-			style.Render(pad(truncate(hostname, c.hostname-2), c.hostname)) +
+			style.Render(pad(truncate(hostname, c.hostname-1), c.hostname)) +
 			style.Render(pad(mac, c.mac)) +
-			style.Render(pad(truncate(vendor, c.vendor-2), c.vendor))
+			style.Render(pad(truncate(vendor, c.vendor-1), c.vendor)) +
+			style.Render(pad(truncate(osName, c.os-1), c.os))
 
 		rowWidth := lipgloss.Width(row)
 		if rowWidth < m.width {
@@ -300,6 +305,7 @@ func (m Model) viewDetail() string {
 	hostname := orDash(d.Hostname)
 	mac := orDash(d.MAC)
 	vendor := orDash(d.Vendor)
+	osName := orDash(d.OS)
 	statusText := "Offline"
 	if d.Online {
 		statusText = "Online"
@@ -325,6 +331,7 @@ func (m Model) viewDetail() string {
 		detailRow("Hostname", hostname),
 		detailRow("MAC", mac),
 		detailRow("Vendor", vendor),
+		detailRow("OS", osName),
 		detailRow("Status", statusText),
 		detailRow("Latency", formatLatency(d.Latency)),
 		detailRow("Open Ports", ports),
