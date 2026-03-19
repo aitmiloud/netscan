@@ -74,43 +74,86 @@ func (m Model) columns() colLayout {
 }
 
 func (m Model) viewHeader() string {
-	title := titleStyle.Render(" ⌘ NetScan ")
+	w := m.width
 
-	if m.width < 70 {
-		line1 := lipgloss.NewStyle().Width(m.width).Background(colorSurface0).Render(title)
+	logo := logoStyle.Render("  ⌘ NetScan  ")
 
-		info := headerInfoStyle.Render(" Net:") +
-			headerValueStyle.Render(m.networkCIDR) +
-			headerInfoStyle.Render(" IP:") +
-			headerValueStyle.Render(m.localIP) +
-			headerInfoStyle.Render(" Dev:") +
-			headerValueStyle.Render(fmt.Sprintf("%d", len(m.devices)))
-		if m.errMsg != "" {
-			info += " " + errorStyle.Render("⚠ "+m.errMsg)
-		}
-		line2 := lipgloss.NewStyle().Width(m.width).Background(colorSurface0).Render(info)
-		return line1 + "\n" + line2 + "\n"
+	var scanStatus string
+	if m.scanning {
+		scanStatus = scanningStyle.Render(" " + m.spinner.View() + " SCANNING ")
+	} else if !m.lastScanTime.IsZero() {
+		scanStatus = idleStyle.Render(" ✓ IDLE ")
+	} else {
+		scanStatus = headerInfoStyle.Render(" WAITING ")
 	}
 
-	info := headerInfoStyle.Render("  Network: ") +
+	netInfo := headerInfoStyle.Render(" Network ") +
 		headerValueStyle.Render(m.networkCIDR) +
-		headerInfoStyle.Render("  ·  Local IP: ") +
-		headerValueStyle.Render(m.localIP) +
-		headerInfoStyle.Render("  ·  Devices: ") +
-		headerValueStyle.Render(fmt.Sprintf("%d", len(m.devices)))
+		headerInfoStyle.Render("  Local IP ") +
+		headerValueStyle.Render(m.localIP)
 
-	headerLine := lipgloss.JoinHorizontal(lipgloss.Center, title, info)
-
+	topLine := logo + " " + scanStatus + "  " + netInfo
 	if m.errMsg != "" {
-		headerLine += "  " + errorStyle.Render("⚠ "+m.errMsg)
+		topLine += "  " + errorStyle.Render("⚠ "+m.errMsg)
 	}
 
-	headerLine = lipgloss.NewStyle().
-		Width(m.width).
-		Background(colorSurface0).
-		Render(headerLine)
+	online, offline, avgLatency, totalPorts := m.headerStats()
 
-	return headerLine + "\n"
+	statsLine := statCard(colorGreen, "▲", fmt.Sprintf("%d", online), "online") +
+		"  " + statCard(colorOverlay, "▼", fmt.Sprintf("%d", offline), "offline") +
+		"  " + statCard(colorBlue, "◆", fmt.Sprintf("%d", len(m.devices)), "total") +
+		"  " + statCard(colorPeach, "⏱", avgLatency, "avg latency") +
+		"  " + statCard(colorMauve, "⊙", fmt.Sprintf("%d", totalPorts), "open ports")
+
+	if !m.lastScanTime.IsZero() {
+		statsLine += "  " + statCard(colorYellow, "↻", m.lastScanTime.Format("15:04:05"), "last scan")
+	}
+
+	statsLine = " " + statsLine
+
+	sep := lipgloss.NewStyle().
+		Width(w).
+		Foreground(colorSurface1).
+		Render(strings.Repeat("─", w))
+
+	return topLine + "\n" + statsLine + "\n" + sep + "\n"
+}
+
+func (m Model) headerStats() (online, offline int, avgLatency string, totalPorts int) {
+	var latencySum float64
+	var latencyCount int
+
+	for _, d := range m.devices {
+		if d.Online {
+			online++
+		} else {
+			offline++
+		}
+		if d.Latency > 0 {
+			latencySum += float64(d.Latency.Microseconds()) / 1000.0
+			latencyCount++
+		}
+		totalPorts += len(d.OpenPorts)
+	}
+
+	if latencyCount > 0 {
+		avg := latencySum / float64(latencyCount)
+		if avg < 1 {
+			avgLatency = "<1ms"
+		} else if avg < 100 {
+			avgLatency = fmt.Sprintf("%.1fms", avg)
+		} else {
+			avgLatency = fmt.Sprintf("%.0fms", avg)
+		}
+	} else {
+		avgLatency = "—"
+	}
+	return
+}
+
+func statCard(color lipgloss.Color, icon, value, label string) string {
+	return lipgloss.NewStyle().Foreground(color).Bold(true).Render(icon+" "+value) +
+		lipgloss.NewStyle().Foreground(colorSubtext).Render(" "+label)
 }
 
 func (m Model) viewTable() string {
@@ -129,10 +172,7 @@ func (m Model) viewTable() string {
 	}
 	b.WriteString(hdr + "\n")
 
-	reserved := 8
-	if m.width < 70 {
-		reserved = 9
-	}
+	reserved := 10
 	maxRows := m.height - reserved
 	if maxRows < 3 {
 		maxRows = 3

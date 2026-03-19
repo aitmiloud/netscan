@@ -131,6 +131,10 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 				dev.Hostname = strings.TrimRight(names[0], ".")
 			}
 
+			if dev.Hostname == "" {
+				dev.Hostname = lookupMDNS(ip)
+			}
+
 			dev.MAC = LookupMAC(ip)
 
 			if dev.MAC != "" {
@@ -196,4 +200,26 @@ func incrementIP(ip net.IP) {
 			break
 		}
 	}
+}
+
+func lookupMDNS(ip string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, "dns-sd", "-Q", ip, "PTR").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.Contains(line, ".local") {
+			parts := strings.Fields(line)
+			for _, p := range parts {
+				if strings.HasSuffix(p, ".local.") || strings.HasSuffix(p, ".local") {
+					return strings.TrimRight(p, ".")
+				}
+			}
+		}
+	}
+	return ""
 }

@@ -21,6 +21,22 @@ var (
 )
 
 var (
+	logoStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorBase).
+			Background(colorMauve).
+			Padding(0, 1)
+
+	scanningStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorBase).
+			Background(colorYellow)
+
+	idleStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorBase).
+			Background(colorGreen)
+
 	titleStyle = lipgloss.NewStyle().
 			Bold(true).
 			Foreground(colorBase).
