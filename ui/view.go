@@ -164,11 +164,11 @@ func (m Model) viewTable() string {
 
 	hdr := tableHeaderStyle.Render(pad("", c.status)) +
 		tableHeaderStyle.Render(pad("IP", c.ip)) +
+		tableHeaderStyle.Render(pad("OS", c.os)) +
 		tableHeaderStyle.Render(pad("Ping", c.latency)) +
 		tableHeaderStyle.Render(pad("Hostname", c.hostname)) +
 		tableHeaderStyle.Render(pad("MAC", c.mac)) +
-		tableHeaderStyle.Render(pad("Vendor", c.vendor)) +
-		tableHeaderStyle.Render(pad("OS", c.os))
+		tableHeaderStyle.Render(pad("Vendor", c.vendor))
 	hdrWidth := lipgloss.Width(hdr)
 	if hdrWidth < m.width {
 		hdr += tableHeaderStyle.Render(strings.Repeat(" ", m.width-hdrWidth))
@@ -215,11 +215,11 @@ func (m Model) viewTable() string {
 
 		row := style.Render(pad(dot, c.status)) +
 			style.Render(pad(d.IP, c.ip)) +
+			style.Render(pad(truncate(osName, c.os-1), c.os)) +
 			style.Render(pad(lat, c.latency)) +
 			style.Render(pad(truncate(hostname, c.hostname-1), c.hostname)) +
 			style.Render(pad(mac, c.mac)) +
-			style.Render(pad(truncate(vendor, c.vendor-1), c.vendor)) +
-			style.Render(pad(truncate(osName, c.os-1), c.os))
+			style.Render(pad(truncate(vendor, c.vendor-1), c.vendor))
 
 		rowWidth := lipgloss.Width(row)
 		if rowWidth < m.width {
