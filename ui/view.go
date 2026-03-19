@@ -15,16 +15,23 @@ func (m Model) View() string {
 		return "\n  Initialising…\n"
 	}
 
-	var sections []string
-	sections = append(sections, m.viewHeader())
-	sections = append(sections, m.viewTable())
-	sections = append(sections, m.viewFooter())
+	header := m.viewHeader()
+	footer := m.viewFooter()
 
-	main := lipgloss.JoinVertical(lipgloss.Left, sections...)
+	headerH := lipgloss.Height(header)
+	footerH := lipgloss.Height(footer)
+	tableH := m.height - headerH - footerH
+	if tableH < 4 {
+		tableH = 4
+	}
+
+	table := m.viewTable(tableH)
+
+	frame := header + table + footer
 
 	if m.showDetail && len(m.devices) > 0 && m.cursor < len(m.devices) {
 		overlay := m.viewDetail()
-		main = lipgloss.Place(
+		frame = lipgloss.Place(
 			m.width, m.height,
 			lipgloss.Center, lipgloss.Center,
 			overlay,
@@ -32,7 +39,7 @@ func (m Model) View() string {
 		)
 	}
 
-	return main
+	return frame
 }
 
 type colLayout struct {
@@ -158,7 +165,7 @@ func statCard(color lipgloss.Color, icon, value, label string) string {
 		lipgloss.NewStyle().Foreground(colorSubtext).Render(" "+label)
 }
 
-func (m Model) viewTable() string {
+func (m Model) viewTable(availHeight int) string {
 	c := m.columns()
 	var b strings.Builder
 
@@ -175,10 +182,14 @@ func (m Model) viewTable() string {
 	}
 	b.WriteString(hdr + "\n")
 
-	reserved := 10
-	maxRows := m.height - reserved
+	maxRows := availHeight - 1
 	if maxRows < 3 {
 		maxRows = 3
+	}
+
+	showIndicator := len(m.devices) > maxRows
+	if showIndicator {
+		maxRows--
 	}
 
 	start := 0
@@ -190,6 +201,7 @@ func (m Model) viewTable() string {
 		end = len(m.devices)
 	}
 
+	rendered := 0
 	for i := start; i < end; i++ {
 		d := m.devices[i]
 
@@ -227,22 +239,35 @@ func (m Model) viewTable() string {
 		}
 
 		b.WriteString(row + "\n")
-	}
-
-	if len(m.devices) > maxRows {
-		indicator := headerInfoStyle.Render(
-			fmt.Sprintf(" Showing %d–%d of %d", start+1, end, len(m.devices)),
-		)
-		b.WriteString(indicator + "\n")
+		rendered++
 	}
 
 	if len(m.devices) == 0 {
 		placeholder := lipgloss.NewStyle().
 			Foreground(colorOverlay).
 			Italic(true).
-			Padding(1, 2).
+			Padding(0, 2).
 			Render("No devices discovered yet…")
 		b.WriteString(placeholder + "\n")
+		rendered++
+	}
+
+	for rendered < maxRows {
+		emptyStyle := rowStyle
+		if rendered%2 != 0 {
+			emptyStyle = rowAltStyle
+		}
+		emptyRow := emptyStyle.Render(strings.Repeat(" ", m.width))
+		b.WriteString(emptyRow + "\n")
+		rendered++
+	}
+
+	if showIndicator {
+		indicator := headerInfoStyle.Render(
+			fmt.Sprintf(" Showing %d–%d of %d", start+1, end, len(m.devices)),
+		)
+		padded := indicator + strings.Repeat(" ", max(0, m.width-lipgloss.Width(indicator)))
+		b.WriteString(padded + "\n")
 	}
 
 	return b.String()
