@@ -35,11 +35,12 @@ func (m Model) View() string {
 }
 
 type colLayout struct {
-	status   int
-	ip       int
-	hostname int
-	mac      int
-	vendor   int
+	status    int
+	ip        int
+	hostname  int
+	mac       int
+	vendor    int
+	bandwidth int
 }
 
 func (m Model) columns() colLayout {
@@ -49,15 +50,16 @@ func (m Model) columns() colLayout {
 	}
 
 	c := colLayout{status: 3}
-	c.ip = 17
-	c.mac = 19
+	c.ip = 16
+	c.mac = 18
+	c.bandwidth = 11
 
-	remaining := w - c.status - c.ip - c.mac
+	remaining := w - c.status - c.ip - c.mac - c.bandwidth
 	if remaining < 12 {
 		remaining = 12
 	}
 
-	c.hostname = remaining * 65 / 100
+	c.hostname = remaining * 45 / 100
 	c.vendor = remaining - c.hostname
 
 	if c.hostname < 8 {
@@ -116,6 +118,7 @@ func (m Model) viewTable() string {
 
 	hdr := tableHeaderStyle.Render(pad("", c.status)) +
 		tableHeaderStyle.Render(pad("IP Address", c.ip)) +
+		tableHeaderStyle.Render(pad("Bandwidth", c.bandwidth)) +
 		tableHeaderStyle.Render(pad("Hostname", c.hostname)) +
 		tableHeaderStyle.Render(pad("MAC Address", c.mac)) +
 		tableHeaderStyle.Render(pad("Vendor", c.vendor))
@@ -154,6 +157,7 @@ func (m Model) viewTable() string {
 		hostname := orDash(d.Hostname)
 		mac := orDash(d.MAC)
 		vendor := orDash(d.Vendor)
+		bw := formatBandwidth(d.BytesPerSec)
 
 		var style lipgloss.Style
 		if i == m.cursor {
@@ -166,6 +170,7 @@ func (m Model) viewTable() string {
 
 		row := style.Render(pad(dot, c.status)) +
 			style.Render(pad(d.IP, c.ip)) +
+			style.Render(pad(bw, c.bandwidth)) +
 			style.Render(pad(truncate(hostname, c.hostname-2), c.hostname)) +
 			style.Render(pad(mac, c.mac)) +
 			style.Render(pad(truncate(vendor, c.vendor-2), c.vendor))
@@ -275,12 +280,40 @@ func (m Model) viewDetail() string {
 		detailRow("MAC", mac),
 		detailRow("Vendor", vendor),
 		detailRow("Status", statusText),
+		detailRow("Bandwidth", formatBandwidth(d.BytesPerSec)),
+		detailRow("Total", formatTotalBytes(d.TotalBytes)),
 		detailRow("Last Seen", d.LastSeen.Format("2006-01-02 15:04:05")),
 		"",
 		helpStyle.Render("Press Enter or Esc to close"),
 	)
 
 	return detailBorderStyle.Width(maxW).Render(content)
+}
+
+func formatBandwidth(bytesPerSec float64) string {
+	switch {
+	case bytesPerSec >= 1_000_000:
+		return fmt.Sprintf("%.1f MB/s", bytesPerSec/1_000_000)
+	case bytesPerSec >= 1_000:
+		return fmt.Sprintf("%.0f KB/s", bytesPerSec/1_000)
+	case bytesPerSec > 0:
+		return fmt.Sprintf("%.0f B/s", bytesPerSec)
+	default:
+		return "0 B/s"
+	}
+}
+
+func formatTotalBytes(total uint64) string {
+	switch {
+	case total >= 1_000_000_000:
+		return fmt.Sprintf("%.1f GB", float64(total)/1_000_000_000)
+	case total >= 1_000_000:
+		return fmt.Sprintf("%.1f MB", float64(total)/1_000_000)
+	case total >= 1_000:
+		return fmt.Sprintf("%.0f KB", float64(total)/1_000)
+	default:
+		return fmt.Sprintf("%d B", total)
+	}
 }
 
 func orDash(s string) string {

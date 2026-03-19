@@ -14,15 +14,19 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/charmbracelet/bubbletea-app-template/monitor"
 )
 
 type Device struct {
-	IP       string
-	Hostname string
-	MAC      string
-	Vendor   string
-	Online   bool
-	LastSeen time.Time
+	IP          string
+	Hostname    string
+	MAC         string
+	Vendor      string
+	Online      bool
+	LastSeen    time.Time
+	BytesPerSec float64
+	TotalBytes  uint64
 }
 
 type ScanStartMsg struct{}
@@ -30,6 +34,10 @@ type DeviceFoundMsg struct{ Device Device }
 type ScanCompleteMsg struct{}
 type ErrMsg struct{ Err error }
 type TickMsg time.Time
+
+type BandwidthUpdateMsg struct {
+	Rates map[string]monitor.BandwidthInfo
+}
 
 type Scanner struct {
 	Timeout      time.Duration
@@ -45,10 +53,10 @@ func New() *Scanner {
 	}
 }
 
-func DetectNetwork() (localIP string, cidr string, err error) {
+func DetectNetwork() (localIP string, cidr string, ifaceName string, err error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return "", "", fmt.Errorf("listing interfaces: %w", err)
+		return "", "", "", fmt.Errorf("listing interfaces: %w", err)
 	}
 
 	for _, iface := range ifaces {
@@ -73,10 +81,10 @@ func DetectNetwork() (localIP string, cidr string, err error) {
 			}
 			network := ip4.Mask(ipNet.Mask)
 			ones, _ := ipNet.Mask.Size()
-			return ip4.String(), fmt.Sprintf("%s/%d", network, ones), nil
+			return ip4.String(), fmt.Sprintf("%s/%d", network, ones), iface.Name, nil
 		}
 	}
-	return "", "", fmt.Errorf("no suitable network interface found")
+	return "", "", "", fmt.Errorf("no suitable network interface found")
 }
 
 func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {

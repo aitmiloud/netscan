@@ -94,4 +94,11 @@ var (
 	errorStyle = lipgloss.NewStyle().
 			Foreground(colorRed).
 			Bold(true)
+
+	bandwidthHighStyle = lipgloss.NewStyle().
+				Foreground(colorPeach).
+				Bold(true)
+
+	bandwidthLowStyle = lipgloss.NewStyle().
+				Foreground(colorSubtext)
 )
