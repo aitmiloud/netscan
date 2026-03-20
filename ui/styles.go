@@ -95,12 +95,10 @@ var (
 	detailLabelStyle = lipgloss.NewStyle().
 				Foreground(colorBlue).
 				Bold(true).
-				Background(colorSurface0).
 				Width(12)
 
 	detailValueStyle = lipgloss.NewStyle().
-				Foreground(colorText).
-				Background(colorSurface0)
+				Foreground(colorText)
 
 	filterPromptStyle = lipgloss.NewStyle().
 				Foreground(colorPeach).
