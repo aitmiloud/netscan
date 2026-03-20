@@ -492,9 +492,11 @@ func (m Model) viewDetail() string {
 	vendor := orDash(d.Vendor)
 	osName := orDash(d.OS)
 
-	statusDot := lipgloss.NewStyle().Foreground(colorGreen).Bold(true).Render("● Online")
+	bg := colorSurface0
+
+	statusDot := lipgloss.NewStyle().Foreground(colorGreen).Bold(true).Background(bg).Render("● Online")
 	if !d.Online {
-		statusDot = lipgloss.NewStyle().Foreground(colorRed).Bold(true).Render("○ Offline")
+		statusDot = lipgloss.NewStyle().Foreground(colorRed).Bold(true).Background(bg).Render("○ Offline")
 	}
 
 	maxW := m.width * 85 / 100
@@ -506,17 +508,17 @@ func (m Model) viewDetail() string {
 	}
 
 	innerW := maxW - 8
-	sep := lipgloss.NewStyle().Foreground(colorSurface1).Render(strings.Repeat("─", innerW))
+	sep := lipgloss.NewStyle().Foreground(colorSurface1).Background(bg).Width(innerW).Render(strings.Repeat("─", innerW))
 
 	header := lipgloss.JoinHorizontal(lipgloss.Center,
 		titleStyle.Render(" "+d.IP+" "),
-		"  ",
+		lipgloss.NewStyle().Background(bg).Render("  "),
 		statusDot,
 	)
 
 	var portLines string
 	if len(d.OpenPorts) == 0 {
-		portLines = lipgloss.NewStyle().Foreground(colorOverlay).Italic(true).Render("  No open ports detected")
+		portLines = lipgloss.NewStyle().Foreground(colorOverlay).Italic(true).Background(bg).Render("  No open ports detected")
 	} else {
 		var chips []string
 		for _, p := range d.OpenPorts {
@@ -527,8 +529,10 @@ func (m Model) viewDetail() string {
 				Render(p)
 			chips = append(chips, chip)
 		}
-		portLines = "  " + strings.Join(chips, " ")
+		portLines = lipgloss.NewStyle().Background(bg).Render("  " + strings.Join(chips, " "))
 	}
+
+	helpText := lipgloss.NewStyle().Foreground(colorOverlay).Background(bg).Render("  Press Enter or Esc to close")
 
 	content := lipgloss.JoinVertical(lipgloss.Left,
 		header,
@@ -546,7 +550,7 @@ func (m Model) viewDetail() string {
 		sectionTitle("SERVICES"),
 		portLines,
 		"",
-		helpStyle.Render("  Press Enter or Esc to close"),
+		helpText,
 	)
 
 	return detailBorderStyle.Width(maxW).Render(content)
@@ -556,7 +560,7 @@ func sectionTitle(title string) string {
 	return lipgloss.NewStyle().
 		Foreground(colorOverlay).
 		Bold(true).
-		MarginBottom(0).
+		Background(colorSurface0).
 		Render("  " + title)
 }
 
