@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/aitmiloud/netscan/scanner"
 )
 
 func (m Model) View() string {
@@ -20,16 +22,21 @@ func (m Model) View() string {
 
 	headerH := lipgloss.Height(header)
 	footerH := lipgloss.Height(footer)
-	tableH := m.height - headerH - footerH
-	if tableH < 4 {
-		tableH = 4
+	contentH := m.height - headerH - footerH
+	if contentH < 4 {
+		contentH = 4
 	}
 
-	table := m.viewTable(tableH)
+	var content string
+	if m.viewMode == ViewGraph {
+		content = m.viewGraph(contentH)
+	} else {
+		content = m.viewTable(contentH)
+	}
 
-	frame := header + table + footer
+	frame := header + content + footer
 
-	if m.showDetail && len(m.devices) > 0 && m.cursor < len(m.devices) {
+	if m.showDetail && m.viewMode == ViewTable && len(m.devices) > 0 && m.cursor < len(m.devices) {
 		overlay := m.viewDetail()
 		frame = lipgloss.Place(
 			m.width, m.height,
@@ -298,25 +305,32 @@ func (m Model) viewFooter() string {
 	statusLine = lipgloss.NewStyle().Width(m.width).Render(statusLine)
 
 	var help string
+	var viewHint string
+	if m.viewMode == ViewGraph {
+		viewHint = "table"
+	} else {
+		viewHint = "graph"
+	}
 	if m.width >= 80 {
 		help = helpKey("q", "quit") + "  " +
 			helpKey("r", "rescan") + "  " +
 			helpKey("s", "sort") + "  " +
 			helpKey("/", "filter") + "  " +
+			helpKey("g", viewHint) + "  " +
 			helpKey("↑↓", "navigate") + "  " +
 			helpKey("⏎", "detail")
 	} else if m.width >= 55 {
 		help = helpKey("q", "quit") + " " +
 			helpKey("r", "rescan") + " " +
 			helpKey("s", "sort") + " " +
-			helpKey("/", "filter") + " " +
+			helpKey("g", viewHint) + " " +
 			helpKey("↑↓", "nav") + " " +
 			helpKey("⏎", "det")
 	} else {
 		help = helpKey("q", "quit") + " " +
 			helpKey("r", "scan") + " " +
-			helpKey("s", "sort") + " " +
-			helpKey("/", "filt")
+			helpKey("g", viewHint) + " " +
+			helpKey("s", "sort")
 	}
 
 	helpLine := lipgloss.NewStyle().Width(m.width).Render(help)
@@ -324,6 +338,139 @@ func (m Model) viewFooter() string {
 	return "\n" + statusLine + "\n" + helpLine
 }
 
+func (m Model) viewGraph(availHeight int) string {
+	var b strings.Builder
+
+	graphTitle := lipgloss.NewStyle().
+		Bold(true).
+		Foreground(colorBase).
+		Background(colorBlue).
+		Padding(0, 1).
+		Render(" Network Topology ")
+	graphTitle += headerInfoStyle.Render("  " + m.networkCIDR)
+	b.WriteString(graphTitle + "\n")
+
+	rendered := 1
+
+	if len(m.devices) == 0 {
+		empty := lipgloss.NewStyle().
+			Foreground(colorOverlay).
+			Italic(true).
+			Padding(0, 2).
+			Render("No devices discovered yet…")
+		b.WriteString(empty + "\n")
+		rendered++
+	} else {
+		var gateway *scanner.Device
+		var others []scanner.Device
+
+		for _, d := range m.devices {
+			if d.IP == m.localIP {
+				continue
+			}
+			if strings.HasSuffix(d.IP, ".1") && gateway == nil {
+				gateway = &d
+			} else {
+				others = append(others, d)
+			}
+		}
+
+		var localDev *scanner.Device
+		for _, d := range m.devices {
+			if d.IP == m.localIP {
+				localDev = &d
+				break
+			}
+		}
+
+		if gateway == nil && len(m.devices) > 0 {
+			first := m.devices[0]
+			gateway = &first
+			others = m.devices[1:]
+		}
+
+		if gateway != nil {
+			gwIcon := lipgloss.NewStyle().Foreground(colorPeach).Bold(true).Render("⬡")
+			gwIP := lipgloss.NewStyle().Foreground(colorLavender).Bold(true).Render(gateway.IP)
+			gwLabel := lipgloss.NewStyle().Foreground(colorSubtext).Render(" " + orDash(gateway.Hostname))
+			gwOS := ""
+			if gateway.OS != "" {
+				gwOS = lipgloss.NewStyle().Foreground(colorOverlay).Render(" [" + gateway.OS + "]")
+			}
+			b.WriteString("  " + gwIcon + " " + gwIP + gwLabel + gwOS + "\n")
+			rendered++
+
+			pipe := lipgloss.NewStyle().Foreground(colorSurface1).Render("  │")
+			b.WriteString(pipe + "\n")
+			rendered++
+		}
+
+		allNodes := others
+		if localDev != nil {
+			allNodes = append([]scanner.Device{*localDev}, allNodes...)
+		}
+
+		maxVisible := availHeight - rendered - 1
+		if maxVisible < 1 {
+			maxVisible = 1
+		}
+
+		start := 0
+		if len(allNodes) > maxVisible {
+			start = len(allNodes) - maxVisible
+		}
+		visible := allNodes[start:]
+
+		for i, d := range visible {
+			isLast := i == len(visible)-1
+
+			branch := "├──"
+			if isLast {
+				branch = "└──"
+			}
+			branchStr := lipgloss.NewStyle().Foreground(colorSurface1).Render("  " + branch + " ")
+
+			icon := lipgloss.NewStyle().Foreground(colorGreen).Render("●")
+			if !d.Online {
+				icon = lipgloss.NewStyle().Foreground(colorOverlay).Render("○")
+			}
+
+			ip := lipgloss.NewStyle().Foreground(colorText).Render(d.IP)
+			if d.IP == m.localIP {
+				ip = lipgloss.NewStyle().Foreground(colorMauve).Bold(true).Render(d.IP + " (you)")
+			}
+
+			info := ""
+			if d.OS != "" {
+				info += lipgloss.NewStyle().Foreground(colorBlue).Render(" " + d.OS)
+			}
+			if d.Latency > 0 {
+				info += lipgloss.NewStyle().Foreground(colorOverlay).Render(" " + formatLatency(d.Latency))
+			}
+			if d.Hostname != "" {
+				info += lipgloss.NewStyle().Foreground(colorSubtext).Render(" " + d.Hostname)
+			}
+
+			b.WriteString(branchStr + icon + " " + ip + info + "\n")
+			rendered++
+		}
+
+		if start > 0 {
+			more := lipgloss.NewStyle().Foreground(colorOverlay).Render(
+				fmt.Sprintf("  … %d more devices above", start),
+			)
+			b.WriteString(more + "\n")
+			rendered++
+		}
+	}
+
+	for rendered < availHeight {
+		b.WriteString("\n")
+		rendered++
+	}
+
+	return b.String()
+}
 func (m Model) viewDetail() string {
 	d := m.devices[m.cursor]
 

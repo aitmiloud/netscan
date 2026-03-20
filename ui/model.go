@@ -25,6 +25,11 @@ const (
 	SortByLatency   = "Latency"
 )
 
+const (
+	ViewTable = "table"
+	ViewGraph = "graph"
+)
+
 const refreshInterval = 30 * time.Second
 
 type Model struct {
@@ -42,6 +47,7 @@ type Model struct {
 
 	cursor       int
 	sortMode     string
+	viewMode     string
 	filterText   string
 	filterActive bool
 	showDetail   bool
@@ -91,6 +97,7 @@ func New() Model {
 		missedScans:  make(map[string]int),
 		scannerInst:  scanner.New(),
 		sortMode:     SortByIP,
+		viewMode:     ViewTable,
 		networkCIDR:  cidr,
 		localIP:      localIP,
 		spinner:      s,
@@ -252,9 +259,21 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showDetail = !m.showDetail
 		return m, nil
 
+	case "g":
+		if m.viewMode == ViewTable {
+			m.viewMode = ViewGraph
+		} else {
+			m.viewMode = ViewTable
+		}
+		return m, nil
+
 	case "esc":
 		if m.showDetail {
 			m.showDetail = false
+			return m, nil
+		}
+		if m.viewMode == ViewGraph {
+			m.viewMode = ViewTable
 			return m, nil
 		}
 	}
