@@ -331,41 +331,73 @@ func (m Model) viewDetail() string {
 	mac := orDash(d.MAC)
 	vendor := orDash(d.Vendor)
 	osName := orDash(d.OS)
-	statusText := "Offline"
-	if d.Online {
-		statusText = "Online"
+
+	statusDot := lipgloss.NewStyle().Foreground(colorGreen).Bold(true).Render("● Online")
+	if !d.Online {
+		statusDot = lipgloss.NewStyle().Foreground(colorRed).Bold(true).Render("○ Offline")
 	}
 
-	ports := "None"
-	if len(d.OpenPorts) > 0 {
-		ports = strings.Join(d.OpenPorts, ", ")
+	maxW := m.width * 85 / 100
+	if maxW > 52 {
+		maxW = 52
+	}
+	if maxW < 34 {
+		maxW = 34
 	}
 
-	maxW := m.width * 80 / 100
-	if maxW > 60 {
-		maxW = 60
-	}
-	if maxW < 30 {
-		maxW = 30
+	innerW := maxW - 8
+	sep := lipgloss.NewStyle().Foreground(colorSurface1).Render(strings.Repeat("─", innerW))
+
+	header := lipgloss.JoinHorizontal(lipgloss.Center,
+		titleStyle.Render(" "+d.IP+" "),
+		"  ",
+		statusDot,
+	)
+
+	var portLines string
+	if len(d.OpenPorts) == 0 {
+		portLines = lipgloss.NewStyle().Foreground(colorOverlay).Italic(true).Render("  No open ports detected")
+	} else {
+		var chips []string
+		for _, p := range d.OpenPorts {
+			chip := lipgloss.NewStyle().
+				Foreground(colorBase).
+				Background(colorBlue).
+				Padding(0, 1).
+				Render(p)
+			chips = append(chips, chip)
+		}
+		portLines = "  " + strings.Join(chips, " ")
 	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render(" Device Details "),
+		header,
 		"",
-		detailRow("IP", d.IP),
+		sectionTitle("IDENTITY"),
 		detailRow("Hostname", hostname),
-		detailRow("MAC", mac),
-		detailRow("Vendor", vendor),
 		detailRow("OS", osName),
-		detailRow("Status", statusText),
+		detailRow("Vendor", vendor),
+		sep,
+		sectionTitle("NETWORK"),
+		detailRow("MAC", mac),
 		detailRow("Latency", formatLatency(d.Latency)),
-		detailRow("Open Ports", ports),
-		detailRow("Last Seen", d.LastSeen.Format("2006-01-02 15:04:05")),
+		detailRow("Last Seen", d.LastSeen.Format("15:04:05")),
+		sep,
+		sectionTitle("SERVICES"),
+		portLines,
 		"",
-		helpStyle.Render("Press Enter or Esc to close"),
+		helpStyle.Render("  Press Enter or Esc to close"),
 	)
 
 	return detailBorderStyle.Width(maxW).Render(content)
+}
+
+func sectionTitle(title string) string {
+	return lipgloss.NewStyle().
+		Foreground(colorOverlay).
+		Bold(true).
+		MarginBottom(0).
+		Render("  " + title)
 }
 
 func formatLatency(d time.Duration) string {
