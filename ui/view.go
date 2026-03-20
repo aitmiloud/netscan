@@ -494,11 +494,6 @@ func (m Model) viewDetail() string {
 
 	bg := colorSurface0
 
-	statusDot := lipgloss.NewStyle().Foreground(colorGreen).Bold(true).Background(bg).Render("● Online")
-	if !d.Online {
-		statusDot = lipgloss.NewStyle().Foreground(colorRed).Bold(true).Background(bg).Render("○ Offline")
-	}
-
 	maxW := m.width * 85 / 100
 	if maxW > 52 {
 		maxW = 52
@@ -508,17 +503,23 @@ func (m Model) viewDetail() string {
 	}
 
 	innerW := maxW - 8
-	sep := lipgloss.NewStyle().Foreground(colorSurface1).Background(bg).Width(innerW).Render(strings.Repeat("─", innerW))
+	fill := lipgloss.NewStyle().Background(bg).Width(innerW)
 
-	header := lipgloss.JoinHorizontal(lipgloss.Center,
-		titleStyle.Render(" "+d.IP+" "),
-		lipgloss.NewStyle().Background(bg).Render("  "),
-		statusDot,
-	)
+	statusDot := lipgloss.NewStyle().Foreground(colorGreen).Bold(true).Background(bg).Render("● Online")
+	if !d.Online {
+		statusDot = lipgloss.NewStyle().Foreground(colorRed).Bold(true).Background(bg).Render("○ Offline")
+	}
+
+	sep := fill.Foreground(colorSurface1).Render(strings.Repeat("─", innerW))
+	spacer := fill.Render("")
+
+	header := fill.Render(titleStyle.Render(" "+d.IP+" ") +
+		lipgloss.NewStyle().Background(bg).Render("  ") +
+		statusDot)
 
 	var portLines string
 	if len(d.OpenPorts) == 0 {
-		portLines = lipgloss.NewStyle().Foreground(colorOverlay).Italic(true).Background(bg).Render("  No open ports detected")
+		portLines = fill.Foreground(colorOverlay).Italic(true).Render("  No open ports detected")
 	} else {
 		var chips []string
 		for _, p := range d.OpenPorts {
@@ -529,27 +530,37 @@ func (m Model) viewDetail() string {
 				Render(p)
 			chips = append(chips, chip)
 		}
-		portLines = lipgloss.NewStyle().Background(bg).Render("  " + strings.Join(chips, " "))
+		portLines = fill.Render("  " + strings.Join(chips, " "))
 	}
 
-	helpText := lipgloss.NewStyle().Foreground(colorOverlay).Background(bg).Render("  Press Enter or Esc to close")
+	helpText := fill.Foreground(colorOverlay).Render("  Press Enter or Esc to close")
+
+	row := func(label, value string) string {
+		return fill.Render(
+			detailLabelStyle.Render(label+":") + " " + detailValueStyle.Render(value),
+		)
+	}
+
+	section := func(title string) string {
+		return fill.Foreground(colorOverlay).Bold(true).Render("  " + title)
+	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left,
 		header,
-		"",
-		sectionTitle("IDENTITY"),
-		detailRow("Hostname", hostname),
-		detailRow("OS", osName),
-		detailRow("Vendor", vendor),
+		spacer,
+		section("IDENTITY"),
+		row("Hostname", hostname),
+		row("OS", osName),
+		row("Vendor", vendor),
 		sep,
-		sectionTitle("NETWORK"),
-		detailRow("MAC", mac),
-		detailRow("Latency", formatLatency(d.Latency)),
-		detailRow("Last Seen", d.LastSeen.Format("15:04:05")),
+		section("NETWORK"),
+		row("MAC", mac),
+		row("Latency", formatLatency(d.Latency)),
+		row("Last Seen", d.LastSeen.Format("15:04:05")),
 		sep,
-		sectionTitle("SERVICES"),
+		section("SERVICES"),
 		portLines,
-		"",
+		spacer,
 		helpText,
 	)
 
