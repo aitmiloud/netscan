@@ -1,37 +1,17 @@
-# 🔍 NetScan
+# NetScan
 
-A fast, beautiful terminal network scanner built with Go and [Bubble Tea](https://github.com/charmbracelet/bubbletea).
+A terminal-based network scanner built with Go. Discovers devices on your local network and shows their IP, MAC address, vendor, OS, open ports, and latency in a real-time TUI.
 
-Discover every device on your local network with OS fingerprinting, vendor detection, Wake-on-LAN, and a real-time topology graph — all from your terminal.
-
-## ✨ Features
-
-- **Live device discovery** — TCP + ICMP probing with real-time progress bar
-- **OS fingerprinting** — detects Windows, macOS, Linux, iOS, routers via TTL + port patterns
-- **Vendor lookup** — resolves MAC addresses to manufacturer names (Apple, Samsung, etc.)
-- **Network topology graph** — ASCII tree view showing your router and all connected devices
-- **Wake-on-LAN** — send magic packets to wake sleeping devices
-- **Device detail overlay** — grouped view of identity, network info, and open services
-- **Sort & filter** — sort by IP, hostname, MAC, latency; live text filter
-- **Catppuccin Mocha theme** — beautiful dark terminal UI
-
-## 📦 Install
-
-### With Go (recommended)
+## Install
 
 ```bash
 go install github.com/aitmiloud/netscan@latest
-```
-
-Then run:
-
-```bash
 sudo netscan
 ```
 
-> `sudo` is required for ARP table access and ICMP ping.
+Root access is required for ARP lookups and ICMP ping.
 
-### From source
+## Build from source
 
 ```bash
 git clone https://github.com/aitmiloud/netscan.git
@@ -40,30 +20,34 @@ go build -o netscan .
 sudo ./netscan
 ```
 
-### Pre-built binaries
+## What it does
 
-Download from [Releases](https://github.com/aitmiloud/netscan/releases) — no Go needed.
+- Scans all hosts in your local subnet using TCP and ICMP probes
+- Resolves MAC addresses to vendor names via OUI lookup
+- Fingerprints the operating system from TTL values and open port patterns
+- Shows a network topology graph (gateway as root, devices as branches)
+- Sends Wake-on-LAN magic packets to sleeping devices
+- Displays scan progress with a live progress bar
+- Sorts and filters the device table in real time
 
-## ⌨️ Keybindings
+## Keybindings
 
 | Key | Action |
 |-----|--------|
-| `q` | Quit |
-| `r` | Rescan network |
-| `s` | Cycle sort mode (IP → Hostname → MAC → Latency) |
+| `r` | Rescan |
+| `s` | Cycle sort mode |
 | `/` | Filter devices |
 | `g` | Toggle table / graph view |
-| `w` | Send Wake-on-LAN to selected device |
-| `↑↓` | Navigate devices |
-| `⏎` | Show device details |
-| `Esc` | Close detail / return to table |
+| `w` | Wake-on-LAN |
+| `Enter` | Device details |
+| `Esc` | Close overlay / back to table |
+| `q` | Quit |
 
-## 🛠 Requirements
+## Requirements
 
-- **macOS** or **Linux** (uses `ping`, `arp` commands)
-- **Go 1.21+** (for `go install`)
-- **sudo** (for network access)
+- macOS or Linux
+- Go 1.21+ (for `go install`)
 
-## 📄 License
+## License
 
 MIT
