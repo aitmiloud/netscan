@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -32,6 +33,10 @@ type Device struct {
 type ScanStartMsg struct{}
 type DeviceFoundMsg struct{ Device Device }
 type ScanCompleteMsg struct{}
+type ScanProgressMsg struct {
+	Current int
+	Total   int
+}
 type ErrMsg struct{ Err error }
 type TickMsg time.Time
 
@@ -109,6 +114,10 @@ func (s *Scanner) Scan(ctx context.Context, cidr string, p *tea.Program) {
 
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, s.Concurrency)
+	total := len(ips)
+	var completed int64
+
+	p.Send(ScanProgressMsg{Current: 0, Total: total})
 
 outer:
 	for _, target := range ips {
@@ -126,6 +135,12 @@ outer:
 			defer func() { <-sem }()
 
 			result := s.probeHost(ctx, ip)
+
+			c := int(atomic.AddInt64(&completed, 1))
+			if c%5 == 0 || c == total {
+				p.Send(ScanProgressMsg{Current: c, Total: total})
+			}
+
 			if result == nil {
 				return
 			}

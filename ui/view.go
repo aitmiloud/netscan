@@ -282,8 +282,16 @@ func (m Model) viewTable(availHeight int) string {
 
 func (m Model) viewFooter() string {
 	var status string
-	if m.scanning {
-		status = statusStyle.Render(m.spinner.View() + " Scanning network…")
+	if m.scanning && m.scanTotal > 0 {
+		pct := m.scanProgress * 100 / m.scanTotal
+		barW := 20
+		filled := barW * m.scanProgress / m.scanTotal
+		bar := strings.Repeat("█", filled) + strings.Repeat("░", barW-filled)
+		status = statusStyle.Render(
+			fmt.Sprintf("%s %s %d%% (%d/%d)", m.spinner.View(), bar, pct, m.scanProgress, m.scanTotal),
+		)
+	} else if m.scanning {
+		status = statusStyle.Render(m.spinner.View() + " Scanning…")
 	} else if !m.lastScanTime.IsZero() {
 		status = statusStyle.Render(
 			fmt.Sprintf("✓ Idle — last scan %s", m.lastScanTime.Format("15:04:05")),
@@ -294,6 +302,10 @@ func (m Model) viewFooter() string {
 
 	sortInfo := headerInfoStyle.Render("  Sort: ") + headerValueStyle.Render(m.sortMode)
 	statusLine := status + sortInfo
+
+	if m.statusMsg != "" {
+		statusLine += "  " + lipgloss.NewStyle().Foreground(colorYellow).Render(m.statusMsg)
+	}
 
 	if m.filterActive {
 		filterLine := filterPromptStyle.Render(" / ") + filterInputStyle.Render(m.filterText+"█")
@@ -311,25 +323,26 @@ func (m Model) viewFooter() string {
 	} else {
 		viewHint = "graph"
 	}
-	if m.width >= 80 {
+	if m.width >= 90 {
 		help = helpKey("q", "quit") + "  " +
 			helpKey("r", "rescan") + "  " +
 			helpKey("s", "sort") + "  " +
 			helpKey("/", "filter") + "  " +
 			helpKey("g", viewHint) + "  " +
+			helpKey("w", "wake") + "  " +
 			helpKey("↑↓", "navigate") + "  " +
 			helpKey("⏎", "detail")
 	} else if m.width >= 55 {
 		help = helpKey("q", "quit") + " " +
 			helpKey("r", "rescan") + " " +
-			helpKey("s", "sort") + " " +
 			helpKey("g", viewHint) + " " +
+			helpKey("w", "wake") + " " +
 			helpKey("↑↓", "nav") + " " +
 			helpKey("⏎", "det")
 	} else {
 		help = helpKey("q", "quit") + " " +
-			helpKey("r", "scan") + " " +
 			helpKey("g", viewHint) + " " +
+			helpKey("w", "wake") + " " +
 			helpKey("s", "sort")
 	}
 

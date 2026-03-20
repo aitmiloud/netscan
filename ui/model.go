@@ -44,6 +44,8 @@ type Model struct {
 	localIP      string
 	scanCancel   context.CancelFunc
 	scannerInst  *scanner.Scanner
+	scanProgress int
+	scanTotal    int
 
 	cursor       int
 	sortMode     string
@@ -52,6 +54,7 @@ type Model struct {
 	filterActive bool
 	showDetail   bool
 	errMsg       string
+	statusMsg    string
 
 	spinner spinner.Model
 
@@ -60,6 +63,8 @@ type Model struct {
 
 	progRef *programRef
 }
+
+type clearStatusMsg struct{}
 
 type programRef struct {
 	mu sync.Mutex
@@ -163,8 +168,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rebuildList()
 		return m, tickCmd()
 
+	case scanner.ScanProgressMsg:
+		m.scanProgress = msg.Current
+		m.scanTotal = msg.Total
+		return m, nil
+
 	case scanner.ErrMsg:
 		m.errMsg = msg.Err.Error()
+		return m, nil
+
+	case clearStatusMsg:
+		m.statusMsg = ""
 		return m, nil
 
 	case scanner.TickMsg:
@@ -256,7 +270,28 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "enter":
-		m.showDetail = !m.showDetail
+		if m.viewMode == ViewTable {
+			m.showDetail = !m.showDetail
+		}
+		return m, nil
+
+	case "w":
+		if len(m.devices) > 0 && m.cursor < len(m.devices) {
+			d := m.devices[m.cursor]
+			if d.MAC == "" {
+				m.statusMsg = "⚠ No MAC address — cannot send WOL"
+			} else {
+				err := scanner.SendWOL(d.MAC)
+				if err != nil {
+					m.statusMsg = "⚠ WOL failed: " + err.Error()
+				} else {
+					m.statusMsg = "✓ Wake-on-LAN sent to " + d.IP + " (" + d.MAC + ")"
+				}
+			}
+			return m, tea.Tick(3*time.Second, func(t time.Time) tea.Msg {
+				return clearStatusMsg{}
+			})
+		}
 		return m, nil
 
 	case "g":
