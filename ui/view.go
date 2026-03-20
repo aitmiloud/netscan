@@ -503,23 +503,39 @@ func (m Model) viewDetail() string {
 	}
 
 	innerW := maxW - 8
-	fill := lipgloss.NewStyle().Background(bg).Width(innerW)
+
+	line := func(content string) string {
+		w := lipgloss.Width(content)
+		pad := ""
+		if w < innerW {
+			pad = strings.Repeat(" ", innerW-w)
+		}
+		return lipgloss.NewStyle().Background(bg).Render(content + pad)
+	}
+
+	spacer := line(strings.Repeat(" ", innerW))
 
 	statusDot := lipgloss.NewStyle().Foreground(colorGreen).Bold(true).Background(bg).Render("● Online")
 	if !d.Online {
 		statusDot = lipgloss.NewStyle().Foreground(colorRed).Bold(true).Background(bg).Render("○ Offline")
 	}
 
-	sep := fill.Foreground(colorSurface1).Render(strings.Repeat("─", innerW))
-	spacer := fill.Render("")
+	sep := line(lipgloss.NewStyle().Foreground(colorSurface1).Background(bg).Render(strings.Repeat("─", innerW)))
 
-	header := fill.Render(titleStyle.Render(" "+d.IP+" ") +
-		lipgloss.NewStyle().Background(bg).Render("  ") +
-		statusDot)
+	header := line(titleStyle.Render(" "+d.IP+" ") +
+		lipgloss.NewStyle().Background(bg).Render("  ") + statusDot)
 
-	var portLines string
+	section := func(title string) string {
+		return line(lipgloss.NewStyle().Foreground(colorOverlay).Bold(true).Background(bg).Render("  " + title))
+	}
+
+	row := func(label, value string) string {
+		return line(detailLabelStyle.Render(label+":") + " " + detailValueStyle.Render(value))
+	}
+
+	var portLine string
 	if len(d.OpenPorts) == 0 {
-		portLines = fill.Foreground(colorOverlay).Italic(true).Render("  No open ports detected")
+		portLine = line(lipgloss.NewStyle().Foreground(colorOverlay).Italic(true).Background(bg).Render("  No open ports detected"))
 	} else {
 		var chips []string
 		for _, p := range d.OpenPorts {
@@ -530,22 +546,12 @@ func (m Model) viewDetail() string {
 				Render(p)
 			chips = append(chips, chip)
 		}
-		portLines = fill.Render("  " + strings.Join(chips, " "))
+		portLine = line("  " + strings.Join(chips, " "))
 	}
 
-	helpText := fill.Foreground(colorOverlay).Render("  Press Enter or Esc to close")
+	helpText := line(lipgloss.NewStyle().Foreground(colorOverlay).Background(bg).Render("  Press Enter or Esc to close"))
 
-	row := func(label, value string) string {
-		return fill.Render(
-			detailLabelStyle.Render(label+":") + " " + detailValueStyle.Render(value),
-		)
-	}
-
-	section := func(title string) string {
-		return fill.Foreground(colorOverlay).Bold(true).Render("  " + title)
-	}
-
-	content := lipgloss.JoinVertical(lipgloss.Left,
+	content := strings.Join([]string{
 		header,
 		spacer,
 		section("IDENTITY"),
@@ -559,10 +565,10 @@ func (m Model) viewDetail() string {
 		row("Last Seen", d.LastSeen.Format("15:04:05")),
 		sep,
 		section("SERVICES"),
-		portLines,
+		portLine,
 		spacer,
 		helpText,
-	)
+	}, "\n")
 
 	return detailBorderStyle.Width(maxW).Render(content)
 }
